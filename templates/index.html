@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>File Share | Project #34</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">Project #34</p>
+      <h1>File share</h1>
+      <p class="lead">Upload a file, share the link, let it expire. Up to {{ max_mb }} MB.</p>
+    </header>
+
+    <form id="form" class="panel">
+      <label class="drop" id="drop">
+        <input id="file" type="file" hidden />
+        <strong id="filename">Choose a file</strong>
+        <span>or drop it here</span>
+      </label>
+
+      <label class="field">
+        <span>Link expires in</span>
+        <select id="minutes">
+          <option value="5">5 minutes</option>
+          <option value="60" selected>1 hour</option>
+          <option value="1440">1 day</option>
+          <option value="10080">7 days</option>
+        </select>
+      </label>
+
+      <button class="primary" type="submit">Upload</button>
+      <p id="message" class="message"></p>
+    </form>
+
+    <section class="panel">
+      <h2>Active files</h2>
+      <ul id="list" class="list"></ul>
+      <p id="empty" class="muted">No active uploads.</p>
+    </section>
+
+    <p class="credit">Manzi's 100 Projects Roadmap</p>
+  </main>
+
+  <script>
+    const form = document.getElementById("form");
+    const fileInput = document.getElementById("file");
+    const filename = document.getElementById("filename");
+    const message = document.getElementById("message");
+    const listEl = document.getElementById("list");
+    const emptyEl = document.getElementById("empty");
+    const drop = document.getElementById("drop");
+
+    function humanSize(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (event) => {
+      event.preventDefault();
+      drop.classList.remove("over");
+      fileInput.files = event.dataTransfer.files;
+      showName();
+    });
+    fileInput.addEventListener("change", showName);
+
+    function showName() {
+      const file = fileInput.files[0];
+      filename.textContent = file ? file.name + " (" + humanSize(file.size) + ")" : "Choose a file";
+    }
+
+    async function copy(text) {
+      try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+    }
+
+    function fileRow(item) {
+      const li = document.createElement("li");
+      const info = document.createElement("div");
+      info.className = "info";
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const meta = document.createElement("span");
+      meta.textContent = humanSize(item.size) + " - " + item.downloads + " download(s) - expires " + new Date(item.expires_at).toLocaleString();
+      info.append(name, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const link = document.createElement("a");
+      link.href = item.url;
+      link.textContent = "Download";
+      link.className = "button";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.textContent = "Copy link";
+      copyBtn.addEventListener("click", async () => {
+        const ok = await copy(item.url);
+        message.textContent = ok ? "Link copied." : item.url;
+      });
+
+      const remove = document.createElement("button");
+      remove.textContent = "Delete";
+      remove.className = "danger";
+      remove.addEventListener("click", async () => {
+        await fetch("/api/files/" + item.id, { method: "DELETE" });
+        load();
+      });
+
+      actions.append(link, copyBtn, remove);
+      li.append(info, actions);
+      return li;
+    }
+
+    async function load() {
+      const response = await fetch("/api/files");
+      const items = await response.json();
+      listEl.replaceChildren(...items.map(fileRow));
+      emptyEl.hidden = items.length > 0;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!fileInput.files[0]) { message.textContent = "Choose a file first."; return; }
+
+      const data = new FormData();
+      data.append("file", fileInput.files[0]);
+      data.append("minutes", document.getElementById("minutes").value);
+
+      message.textContent = "Uploading...";
+      const response = await fetch("/api/upload", { method: "POST", body: data });
+      const body = await response.json();
+      if (!response.ok) { message.textContent = body.error; return; }
+
+      message.textContent = "Uploaded. Link: " + body.url;
+      form.reset();
+      showName();
+      load();
+    });
+
+    load();
+  </script>
+</body>
+</html>
